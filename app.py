@@ -16,53 +16,6 @@ from pydub import AudioSegment
 from functools import lru_cache
 import langdetect
 
-import zipfile
-import requests
-from pathlib import Path
-
-
-def is_models_dir_empty():
-    models_path = Path("models")
-    return not models_path.exists() or not any(models_path.iterdir())
-
-
-def download_file_from_google_drive(share_url: str, output_path: str):
-    if "drive.google.com" in share_url:
-        file_id = None
-        if "id=" in share_url:
-            file_id = share_url.split("id=")[-1].split("&")[0]
-        elif "/d/" in share_url:
-            file_id = share_url.split("/d/")[-1].split("/")[0]
-        if not file_id:
-            raise ValueError("Invalid Google Drive URL")
-        direct_url = f"https://drive.google.com/uc?export=download&id={file_id}"
-    else:
-        raise ValueError("Only Google Drive links supported.")
-
-    with requests.get(direct_url, stream=True) as r:
-        r.raise_for_status()
-        with open(output_path, 'wb') as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                f.write(chunk)
-
-
-def unzip_to_models(zip_path: str):
-    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-        zip_ref.extractall("models")
-
-
-def setup_models(google_drive_url: str):
-    if is_models_dir_empty():
-        print("models/ is empty, downloading model zip...")
-        zip_path = "model_download.zip"
-        download_file_from_google_drive(google_drive_url, zip_path)
-        print("Download complete. Extracting...")
-        unzip_to_models(zip_path)
-        os.remove(zip_path)
-        print("Extraction complete.")
-    else:
-        print("models/ already populated. Skipping download.")
-
 
 app = FastAPI()
 
@@ -305,21 +258,21 @@ async def summarize(text: str, lang: str) -> str:
 
 
 @app.post("/summarize")
-async def summarize_video(request: URLRequest):
-    output_language = "Ukrainian"
+async def summarize_video(request: Request):
+    output_language = request.query_params.get("lang", "English")
+
     try:
         start = time.perf_counter()
-        video_id = extract_video_id(request.url)
+        video_id = extract_video_id(str(request.url))
         print(f"extract_video_id took {(time.perf_counter() - start) * 1000:.2f} ms")
 
         start = time.perf_counter()
         transcript = get_transcript_api(video_id)
-
         print(f"get_transcript_api took {(time.perf_counter() - start) * 1000:.2f} ms")
 
         if not transcript:
             start = time.perf_counter()
-            audio_filename, title, description = await download_audio(request.url)
+            audio_filename, title, description = await download_audio(str(request.url))
             print(f"download_audio_optimized took {(time.perf_counter() - start) * 1000:.2f} ms")
 
             start = time.perf_counter()
@@ -331,7 +284,6 @@ async def summarize_video(request: URLRequest):
 
         if not transcript:
             raise HTTPException(status_code=400, detail="Could not extract transcript")
-
 
         start = time.perf_counter()
         summary = await summarize(transcript, lang=output_language)
@@ -347,8 +299,5 @@ async def summarize_video(request: URLRequest):
 
 if __name__ == "__main__":
     import uvicorn
-    
-    GOOGLE_DRIVE_URL = "https://drive.google.com/file/d/1878Pti4E2en4mVhv39i_1ci5bhia1RVn/view?usp=sharing"
-    setup_models(GOOGLE_DRIVE_URL)
 
     uvicorn.run(app, host="0.0.0.0", port=8000)
