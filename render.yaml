@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: youtube-summarizer-api
+    env: python
+    dockerfilePath: ./Dockerfile
+    autoDeploy: true
+    plan: free
+    envVars:
+      - key: PORT
+        value: "8000"
