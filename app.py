@@ -257,13 +257,16 @@ async def summarize(text: str, lang: str) -> str:
         raise HTTPException(status_code=500, detail=f"Multiverse (OpenAI-compatible) error: {str(e)}")
 
 
-@app.post("/summarize")
-async def summarize_video(request: Request):
-    output_language = request.query_params.get("lang", "English")
+class SummarizeInput(BaseModel):
+    url: str
+    lang: str = "English"
 
+
+@app.post("/summarize")
+async def summarize_video(input: SummarizeInput):
     try:
         start = time.perf_counter()
-        video_id = extract_video_id(str(request.url))
+        video_id = extract_video_id(str(input.url))
         print(f"extract_video_id took {(time.perf_counter() - start) * 1000:.2f} ms")
 
         start = time.perf_counter()
@@ -272,13 +275,11 @@ async def summarize_video(request: Request):
 
         if not transcript:
             start = time.perf_counter()
-            audio_filename, title, description = await download_audio(str(request.url))
+            audio_filename, title, description = await download_audio(str(input.url))
             print(f"download_audio_optimized took {(time.perf_counter() - start) * 1000:.2f} ms")
 
             start = time.perf_counter()
-
             lang = langdetect.detect(description)
-
             transcript = await transcribe_with_vosk_optimized(audio_filename, lang=lang)
             print(f"transcribe_with_vosk_optimized took {(time.perf_counter() - start) * 1000:.2f} ms")
 
@@ -286,7 +287,7 @@ async def summarize_video(request: Request):
             raise HTTPException(status_code=400, detail="Could not extract transcript")
 
         start = time.perf_counter()
-        summary = await summarize(transcript, lang=output_language)
+        summary = await summarize(transcript, lang=input.lang)
         print(f"summarize took {(time.perf_counter() - start) * 1000:.2f} ms")
 
         return {"data": summary}
