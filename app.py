@@ -59,6 +59,9 @@ EXPECTED_SECRET = os.getenv("X_RAPIDAPI_PROXY_SECRET")
 
 @app.middleware("http")
 async def verify_rapidapi_secret(request: Request, call_next):
+    if request.url.path == "/health":
+        return await call_next(request)
+
     secret = request.headers.get(SECRET_HEADER_NAME)
 
     if not secret or secret != EXPECTED_SECRET:
